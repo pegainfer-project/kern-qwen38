@@ -261,7 +261,8 @@ def ragged(m):
                 "solve_tril_64": {"source": "solve_tril_64.cubin", "sha256": SOLVE_TRIL_SHA256}} | lines,
             "programs": m["programs"] | {
                 "load": {**m["programs"]["load"], "calls": load},
-                "prefill": {**m["programs"]["prefill"], "calls": [call, *zero, *m["programs"]["prefill"]["calls"]]}},
+                "prefill": {**m["programs"]["prefill"], "batch": {**m["programs"]["prefill"]["batch"], "groups": max_seqs},
+                            "calls": [call, *zero, *m["programs"]["prefill"]["calls"]]}},
             "buffers": b | {
                 "fla.chunk_indices": {"dtype": "i32", "shape": [chunks, 2], "kind": "workspace"},
                 "fla.chunk_offsets": {"dtype": "i64", "shape": [max_seqs], "kind": "workspace"},
@@ -317,8 +318,10 @@ def sampled(m, base):
         end = next(i for i, c in enumerate(calls) if c["label"].endswith(".final_norm"))
         return [{**c, "args": [{"buf": "hidden"} if a == {"buf": "x"} else a for a in c["args"]]}
                 for c in calls[end + 1:]]
-    programs = {p: {**m["programs"][p], "calls": m["programs"][p]["calls"] + tail(p)}
-                for p in ("prefill", "decode")}
+    headed = lambda p: {**m["programs"][p], "calls": m["programs"][p]["calls"] + tail(p)}
+    # the base's prefill head reads the call's last row: one sequence a call
+    programs = {"prefill": {**headed("prefill"), "batch": {**m["programs"]["prefill"]["batch"], "groups": 1}},
+                "decode": headed("decode")}
     return {**m, "programs": {**m["programs"], **programs},
             "buffers": m["buffers"] | {k: base["buffers"][k] for k in ("next_token", "final_x")}}
 
